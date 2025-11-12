@@ -33,18 +33,8 @@ cp diff-wasm.wasm ../dist/
 cp diff-wasm.js ../examples/
 cp diff-wasm.wasm ../examples/
 
-echo "Build complete! Output files:"
+echo "Build complete!"
 echo "  dist/diff-wasm.js"
 echo "  dist/diff-wasm.wasm"
-echo ""
-
-# Generate standalone HTML if Python script exists
-if [ -f ../create_standalone.py ]; then
-    echo "Generating standalone HTML..."
-    cd ..
-    python3 create_standalone.py
-    cd build
-    echo ""
-fi
-
-echo "Static website ready!"
+echo "  examples/diff-wasm.js"
+echo "  examples/diff-wasm.wasm"
