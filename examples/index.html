@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Diff WASM Demo</title>
+    <style>
+        body { font-family: Arial, sans-serif; max-width: 1200px; margin: 20px auto; padding: 0 20px; }
+        h1 { color: #333; }
+        .container { display: flex; gap: 20px; margin-bottom: 20px; }
+        .column { flex: 1; }
+        label { font-weight: bold; display: block; margin-bottom: 5px; }
+        input[type="text"] { width: 100%; padding: 5px; margin-bottom: 10px; }
+        textarea { width: 100%; height: 200px; font-family: monospace; padding: 10px; }
+        button { padding: 10px 20px; background: #007bff; color: white; border: none; cursor: pointer; font-size: 16px; }
+        button:hover { background: #0056b3; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        #status { padding: 10px; margin: 10px 0; border-radius: 5px; }
+        #status.loading { background: #fff3cd; color: #856404; }
+        #status.ready { background: #d4edda; color: #155724; }
+        #status.error { background: #f8d7da; color: #721c24; }
+        #result { margin-top: 20px; }
+        .stats { background: #f8f9fa; padding: 15px; border-radius: 5px; margin-bottom: 15px; }
+        .changes { background: white; border: 1px solid #dee2e6; padding: 15px; border-radius: 5px; }
+        .change-item { padding: 8px; margin: 5px 0; border-left: 3px solid #ccc; }
+        .change-item.added { border-left-color: #28a745; background: #d4edda; }
+        .change-item.deleted { border-left-color: #dc3545; background: #f8d7da; }
+        .change-item.modified { border-left-color: #ffc107; background: #fff3cd; }
+        .file-type { margin-bottom: 20px; }
+        .file-type label { display: inline-block; margin-right: 15px; }
+    </style>
+</head>
+<body>
+    <h1>Diff WASM Demo</h1>
+
+    <div id="status" class="loading">WASM 모듈 로딩 중...</div>
+
+    <div class="file-type">
+        <label>파일 타입:</label>
+        <label><input type="radio" name="filetype" value="python" checked> Python (.py)</label>
+        <label><input type="radio" name="filetype" value="yaml"> YAML (.yaml)</label>
+        <label><input type="radio" name="filetype" value="text"> Text (.txt)</label>
+        <label><input type="radio" name="filetype" value="json"> JSON (.json)</label>
+    </div>
+
+    <div class="container">
+        <div class="column">
+            <label>파일명 A:</label>
+            <input type="text" id="file-name-a" value="script_a.py">
+            <label>내용 A:</label>
+            <textarea id="file-content-a">def hello():
+    print('world')
+    return 42</textarea>
+        </div>
+        <div class="column">
+            <label>파일명 B:</label>
+            <input type="text" id="file-name-b" value="script_b.py">
+            <label>내용 B:</label>
+            <textarea id="file-content-b">def hello():
+    print('universe')
+    return 43
+    print('extra line')</textarea>
+        </div>
+    </div>
+
+    <button id="compareBtn" onclick="compareFiles()" disabled>비교 실행</button>
+
+    <div id="result" style="display:none;">
+        <h2>비교 결과</h2>
+        <div id="stats" class="stats"></div>
+        <div id="changes" class="changes"></div>
+        <h3>전체 JSON 결과</h3>
+        <pre id="jsonResult" style="background: #f8f9fa; padding: 15px; border: 1px solid #dee2e6; border-radius: 5px; overflow-x: auto; max-height: 500px; overflow-y: auto;"></pre>
+    </div>
+
+    <script src="diff-wasm.js"></script>
+    <script>
+        let diffModule;
+        const statusEl = document.getElementById('status');
+        const resultEl = document.getElementById('result');
+        const compareBtn = document.getElementById('compareBtn');
+
+        // 예제 데이터
+        const examples = {
+            python: {
+                nameA: 'script_a.py',
+                nameB: 'script_b.py',
+                contentA: 'def hello():\n    print(\'world\')\n    return 42',
+                contentB: 'def hello():\n    print(\'universe\')\n    return 43\n    print(\'extra line\')'
+            },
+            yaml: {
+                nameA: 'config_a.yaml',
+                nameB: 'config_b.yaml',
+                contentA: 'server:\n  host: localhost\n  port: 8080',
+                contentB: 'server:\n  host: 0.0.0.0\n  port: 3000\n  timeout: 30'
+            },
+            text: {
+                nameA: 'file_a.txt',
+                nameB: 'file_b.txt',
+                contentA: 'Line 1\nLine 2\nLine 3',
+                contentB: 'Line 1\nLine 2 modified\nLine 3\nLine 4'
+            },
+            json: {
+                nameA: 'data_a.json',
+                nameB: 'data_b.json',
+                contentA: '{\n  "name": "John",\n  "age": 30\n}',
+                contentB: '{\n  "name": "John",\n  "age": 31,\n  "city": "NYC"\n}'
+            }
+        };
+
+        // WASM 모듈 로드
+        console.log('[DEBUG] Starting WASM module load...');
+        console.log('[DEBUG] DiffModule function:', typeof DiffModule);
+
+        DiffModule().then(module => {
+            console.log('[DEBUG] WASM module loaded!');
+            console.log('[DEBUG] Module type:', typeof module);
+            console.log('[DEBUG] Module keys:', Object.keys(module));
+
+            diffModule = module;
+            statusEl.textContent = '준비 완료! 파일을 비교할 수 있습니다.';
+            statusEl.className = 'ready';
+            compareBtn.disabled = false;
+            console.log('[DEBUG] WASM module loaded successfully, ready to use');
+        }).catch(err => {
+            statusEl.textContent = 'WASM 로드 실패: ' + err;
+            statusEl.className = 'error';
+            console.error('[DEBUG] WASM load error:', err);
+            console.error('[DEBUG] Error stack:', err.stack);
+        });
+
+        // 파일 타입 변경 이벤트
+        document.querySelectorAll('input[name="filetype"]').forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                const type = e.target.value;
+                const example = examples[type];
+                if (example) {
+                    document.getElementById('file-name-a').value = example.nameA;
+                    document.getElementById('file-name-b').value = example.nameB;
+                    document.getElementById('file-content-a').value = example.contentA;
+                    document.getElementById('file-content-b').value = example.contentB;
+                }
+            });
+        });
+
+        // 비교 함수
+        function compareFiles() {
+            console.log('[DEBUG] compareFiles called');
+
+            if (!diffModule) {
+                const msg = 'WASM 모듈이 아직 로드되지 않았습니다.';
+                console.error('[DEBUG]', msg);
+                alert(msg);
+                return;
+            }
+
+            console.log('[DEBUG] diffModule exists:', typeof diffModule);
+            console.log('[DEBUG] diffModule.diffFiles:', typeof diffModule.diffFiles);
+
+            const contentA = document.getElementById('file-content-a').value;
+            const contentB = document.getElementById('file-content-b').value;
+            const nameA = document.getElementById('file-name-a').value;
+            const nameB = document.getElementById('file-name-b').value;
+
+            console.log('[DEBUG] Input values:', { nameA, nameB, contentALength: contentA.length, contentBLength: contentB.length });
+
+            try {
+                console.log('[DEBUG] Calling diffFiles...');
+                const result = diffModule.diffFiles(contentA, contentB, nameA, nameB);
+                console.log('[DEBUG] Result received:', result);
+                console.log('[DEBUG] Result type:', typeof result);
+                console.log('[DEBUG] Result.success:', result.success);
+
+                if (result.success) {
+                    console.log('[DEBUG] Success! Calling displayResult...');
+                    displayResult(result.data);
+                } else {
+                    const msg = '오류: ' + result.errorMessage;
+                    console.error('[DEBUG]', msg);
+                    alert(msg);
+                }
+            } catch (error) {
+                console.error('[DEBUG] Exception caught:', error);
+                console.error('[DEBUG] Error stack:', error.stack);
+                alert('비교 중 오류 발생: ' + error.message);
+            }
+        }
+
+        // 결과 표시
+        function displayResult(data) {
+            console.log('[DEBUG] displayResult called with data:', data);
+
+            if (!data || !data.statistics) {
+                console.error('[DEBUG] Invalid data structure:', data);
+                alert('결과 데이터가 올바르지 않습니다.');
+                return;
+            }
+
+            const stats = data.statistics;
+            const changes = data.changes || [];
+
+            console.log('[DEBUG] Statistics:', stats);
+            console.log('[DEBUG] Changes count:', changes.length);
+
+            // 통계 표시
+            document.getElementById('stats').innerHTML = `
+                <h3>통계</h3>
+                <p>추가: ${stats.added || 0} | 삭제: ${stats.deleted || 0} | 수정: ${stats.modified || 0} | 총 변경: ${stats.totalChanges || 0}</p>
+            `;
+
+            // 변경 내역 표시
+            let changesHtml = '<h3>변경 내역</h3>';
+            if (changes.length > 0) {
+                changes.forEach(change => {
+                    const type = change.type.toLowerCase();
+                    const lineNum = change.baseLineNumber || change.compareLineNumber || '?';
+                    changesHtml += `
+                        <div class="change-item ${type}">
+                            <strong>[${change.type}]</strong> Line ${lineNum}
+                            ${change.path ? ` - ${change.path}` : ''}
+                        </div>
+                    `;
+                });
+            } else {
+                changesHtml += '<p>변경 사항이 없습니다.</p>';
+            }
+            document.getElementById('changes').innerHTML = changesHtml;
+
+            // 전체 JSON 결과 표시
+            document.getElementById('jsonResult').textContent = JSON.stringify(data, null, 2);
+
+            resultEl.style.display = 'block';
+            console.log('[DEBUG] Result displayed successfully');
+        }
+    </script>
+</body>
+</html>
